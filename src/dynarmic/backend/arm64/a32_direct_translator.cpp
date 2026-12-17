@@ -401,7 +401,7 @@ bool Translator::AccessTagsBase(const Inst& inst) const {
         if (inst.has_imm) {
             return inst.imm != 0 && FixedBase(inst) < 0;
         }
-        return !inst.writeback && IsIndexOfElements(inst);
+        return !inst.writeback && IsIndexOfElements(inst) && !config.is_checked(inst.pc);
     case Op::LoadDual:
     case Op::StoreDual:
         return inst.has_imm && inst.rn != 15;
@@ -2000,7 +2000,7 @@ void Translator::EmitLoadStore(const Inst& inst) {
                 return;
             }
             code.MovImm(T0, address);
-        } else if (config.literal_addresses && IsIndexOfElements(inst)) {
+        } else if (config.literal_addresses && IsIndexOfElements(inst) && !config.is_checked(inst.pc)) {
             code.LdrLiteralAddress(T1, pc);
             EmitCheck(load, T1, 0, G(inst.rm), inst.shift_amount);
             code.MemRegister(load, size, sign, false, rt, T1, G(inst.rm), HSXTW, inst.shift_amount != 0);
