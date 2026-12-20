@@ -1600,13 +1600,15 @@ struct StoredBlockHeader {
 };
 
 // Changes with what a stored block looks like and with what the code of a block relies on
-constexpr u32 STORED_BLOCK_MAGIC = 0x36424A44;  // "DJB6"
+constexpr u32 STORED_BLOCK_MAGIC = 0x37424A44;  // "DJB7"
 /// More of them in one block than this and the block is not stored
 constexpr u32 MOST_STORED_CONSTANT_WORDS = 64;
 
 /// And with where the code expects the guest's state: a block made for one way of keeping it
 /// is of no use to a recompiler set up for another. A block says which it was made for.
-u32 StoredBlockKind(const A32::UserConfig& conf) {
+/// has_entry_tables is not of the configuration: whether there is room for a table of code by
+/// address is found out when the recompiler is made, so two with the same one can differ in it.
+u32 StoredBlockKind(const A32::UserConfig& conf, bool has_entry_tables) {
     u32 kind = 0;
     if (conf.pin_guest_registers) {
         kind |= 1;
@@ -1648,6 +1650,11 @@ u32 StoredBlockKind(const A32::UserConfig& conf) {
     // translator does not go)
     if (conf.translate_directly) {
         kind |= 8192;
+    }
+    // (With tables of code, a block finds the page table and where to look for whether to stop on
+    // the stack, where only a recompiler that has tables puts them)
+    if (has_entry_tables) {
+        kind |= 16384;
     }
     return kind;
 }
@@ -1758,7 +1765,7 @@ void A32AddressSpace::StoreInCodeCache(const IR::Block& block, const EmittedBloc
         .num_absolute_relocations = static_cast<u32>(absolute_relocations.size()),
         .code_size = static_cast<u32>(block_info.size),
         .num_fastmem_patches = static_cast<u32>(block_info.fastmem_patch_info.size()),
-        .reserved = StoredBlockKind(conf),
+        .reserved = StoredBlockKind(conf, HasEntryTables()),
         .num_constant_words = static_cast<u32>(constant_words.size()),
     });
     for (const u32 address : constant_words) {
@@ -1808,7 +1815,7 @@ CodePtr A32AddressSpace::EmitFromCodeCache(IR::LocationDescriptor descriptor) {
 
         BlockReader reader{stored};
         StoredBlockHeader header;
-        if (!reader.Read(header) || header.magic != STORED_BLOCK_MAGIC || header.reserved != StoredBlockKind(conf) || header.start_pc != A32::LocationDescriptor{descriptor}.PC()) {
+        if (!reader.Read(header) || header.magic != STORED_BLOCK_MAGIC || header.reserved != StoredBlockKind(conf, HasEntryTables()) || header.start_pc != A32::LocationDescriptor{descriptor}.PC()) {
             continue;
         }
 
